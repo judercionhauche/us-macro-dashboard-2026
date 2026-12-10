@@ -46,6 +46,10 @@ def grounded_turn(call, tools, arm, role, round_number, instruction, context, br
         plan = call(arm, role, round_number,
                     selection + " The previous selection omitted required tools.", data, tool=schema)
         requests = plan["requests"][:3]
+    if role == "moderator" and "model_score" in required and \
+            "model_score" not in {item["name"] for item in requests}:
+        # The tested score anchors the verdict; add it rather than failing the debate.
+        requests = [dict(name="model_score", metric="", quarters_back=0, question="")] + requests[:2]
     if not requests or not set(required) <= {item["name"] for item in requests}:
         raise ValueError(f"{role} did not request the required analysis")
     start = len(tools.log)
