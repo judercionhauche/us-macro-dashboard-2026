@@ -22,6 +22,20 @@ riskLink.setAttribute("aria-current", "page");
 document.getElementById("macroDashboard").hidden = true;
 document.getElementById("riskLab").hidden = false;
 document.title = "S&P 500 Risk Lab";
+document.querySelector(".top .logo")?.remove();
+const committee = document.createElement("div");
+committee.className = "riskCommittee";
+committee.setAttribute("aria-label", "The AI committee");
+for (const [icon, name] of [["💰", "Profitability"], ["🏦", "Cash Flow & Debt"], ["🏭", "Industry"],
+                            ["📄", "Filing Narrative"], ["⚖️", "Moderator"]]) {
+  const member = document.createElement("div");
+  member.className = "riskMember" + (name === "Moderator" ? " chair" : "");
+  member.innerHTML = '<span class="riskMemberIcon" aria-hidden="true"></span><span class="riskMemberName"></span>';
+  member.firstChild.textContent = icon;
+  member.lastChild.textContent = name;
+  committee.append(member);
+}
+document.querySelector(".top .brand")?.after(committee);
 
 const el = id => document.getElementById(id);
 let study, chart, visibleHistory = [], liveReady = false, historyRequest;

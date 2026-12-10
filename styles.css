@@ -955,3 +955,13 @@ input[type="range"] { accent-color: var(--accent); }
 .riskLab .riskCitations { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .riskLab .riskCitations span { color: #576473; background: #edf0f2; border-radius: 5px; padding: 1px 5px; font-size: .76rem; }
 .riskLab .controls [hidden] { display: none; }
+
+/* Risk Lab header: the AI committee */
+.riskCommittee { display: flex; align-items: flex-start; gap: 18px; margin: 0 auto; }
+.riskMember { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 74px; text-align: center; }
+.riskMemberIcon { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-size: 20px;
+  background: #FFFFFF; border: 1px solid var(--stroke); box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.riskMember.chair .riskMemberIcon { border: 2px solid var(--accent); }
+.riskMemberName { font-size: 11px; line-height: 1.25; color: var(--muted); }
+.riskMember.chair .riskMemberName { color: var(--accent); font-weight: 600; }
+@media (max-width: 900px) { .riskCommittee { display: none; } }
