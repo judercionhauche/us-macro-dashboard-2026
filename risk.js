@@ -264,7 +264,7 @@ function display(event, selectedCase) {
       drawHistory([...visibleHistory, ...event.observed], visibleHistory.length);
       text(conclusion, "p", "The shaded chart area shows what happened after the cutoff.");
     }
-    showBenchmark(selectedCase, D.p);
+    showBenchmark(selectedCase, D.p, event.result.model);
     showDebrief(event.result);
     showForecasts(selectedCase);
     status.textContent = "Voice debate complete.";
@@ -370,7 +370,9 @@ function auditedCase(run) {
     ? run.benchmark.cases[String(run.cik)] : null;
 }
 
-function showBenchmark(run, vote) {
+let rankingChart;
+
+function showBenchmark(run, vote, model) {
   benchmarkSection.replaceChildren();
   const heading = text(benchmarkSection, "h3", "How does this compare with human analysts?");
   heading.id = "riskBenchmarkTitle";
@@ -387,6 +389,7 @@ function showBenchmark(run, vote) {
     text(field, "dd", value);
   }
   item("AI moderator · this debate", pct(vote));
+  if (model) item("Random forest · tested model", pct(model.score) + (model.high ? " (above its High line)" : " (below its High line)"));
   item("Published Fitch issuer grade", match?.grade ?? "No matched grade");
   item("Observed study outcome", match ? (match.event ? "Financial trouble observed" : "No qualifying event")
     : run.mode === "today" ? "Pending" : "See the case outcome below");
@@ -406,7 +409,31 @@ function showBenchmark(run, vote) {
   details.open = true;
   text(details, "summary", "Historical ranking comparison");
   text(details, "p",
-    `Across ${benchmark.companies} companies with comparable Fitch grades and ${benchmark.events} observed events, Fitch scored ${benchmark.fitch_auroc.toFixed(3)} and the AI debate scored ${benchmark.debate_auroc.toFixed(3)} on AUROC. These scores measure how well the earlier methods ranked companies by risk. The AI runs used only financial numbers.`);
+    `Across ${benchmark.companies} companies with comparable Fitch grades and ${benchmark.events} observed events, Fitch scored ${benchmark.fitch_auroc.toFixed(3)} and the AI debate scored ${benchmark.debate_auroc.toFixed(3)} on AUROC` +
+    (benchmark.rf_auroc != null ? `, and our random forest scored ${benchmark.rf_auroc.toFixed(3)}` : "") +
+    `. These scores measure how well the earlier methods ranked companies by risk. The AI runs used only financial numbers.`);
+  if (benchmark.full_pilot) {
+    const full = benchmark.full_pilot;
+    text(details, "p",
+      `On all ${full.companies} matched companies (${full.events} with trouble), the random forest ranked risk best. 0.50 is a coin flip; 1.00 is perfect.`);
+    const box = text(details, "div", "", "chart");
+    const canvas = text(box, "canvas", "");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "Ranking score (AUROC) by method on the matched test: random forest highest, AI debate lowest");
+    const names = Object.keys(full.auroc);
+    if (rankingChart) rankingChart.destroy();
+    rankingChart = new Chart(canvas, {
+      type: "bar",
+      data: {labels: names, datasets: [
+        {label: "Ranking score (AUROC)", data: names.map(name => full.auroc[name]),
+         backgroundColor: names.map(name => name === "Random forest" ? "#157675" : name.includes("AI") ? "#9f6a31" : "#5e7790")},
+        {type: "line", label: "Coin flip (0.50)", data: names.map(() => .5), borderColor: "#c8102e",
+         borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5}
+      ]},
+      options: {indexAxis: "y", responsive: true, maintainAspectRatio: false,
+        scales: {x: {min: .4, max: .75}}}
+    });
+  }
   const image = text(details, "img", "");
   image.src = "results/human_benchmark/ratings_vs_ai.png";
   image.alt = "Risk ranking with 95% intervals for Fitch, a single AI analyst, three independent AI analysts, and debate.";
@@ -452,7 +479,8 @@ function showDebrief(result) {
   voteChart = new Chart(el("riskVoteChart"), {
     type: "bar",
     data: {
-      labels: roles.map(role => role === "moderator" ? "Moderator" : role),
+      labels: [...roles.map(role => role === "moderator" ? "Moderator" : role),
+               ...(result.model ? ["Random forest"] : [])],
       datasets: [
         {label:"Opening estimate", backgroundColor:"#5e7790",
          data:roles.map(role => result.round_one[role] ? result.round_one[role].p * 100 : null)},
@@ -462,7 +490,9 @@ function showDebrief(result) {
         {label:"Final specialist vote", backgroundColor:"#157675",
          data:roles.map(role => result.round_two[role] ? result.round_two[role].p * 100 : null)},
         {label:"Moderator verdict", backgroundColor:"#373c64",
-         data:roles.map(role => role === "moderator" ? D.p * 100 : null)}
+         data:roles.map(role => role === "moderator" ? D.p * 100 : null)},
+        ...(result.model ? [{label:"Tested model (random forest)", backgroundColor:"#c8102e",
+         data:[...roles.map(() => null), result.model.score * 100]}] : [])
       ]
     },
     options:{responsive:true, maintainAspectRatio:false, scales:{y:{min:0, max:100,

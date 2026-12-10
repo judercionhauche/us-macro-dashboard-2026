@@ -52,6 +52,15 @@ def write_benchmark(path):
         "events": shared["events"],
         "fitch_auroc": shared["metrics"]["Fitch"]["auroc"],
         "debate_auroc": shared["metrics"]["debate"]["auroc"],
+        "rf_auroc": shared["metrics"]["RF"]["auroc"],
+        "full_pilot": {
+            "companies": summary["full_pilot_audited"]["companies"],
+            "events": summary["full_pilot_audited"]["events"],
+            "auroc": {name: summary["full_pilot_audited"]["metrics"][key]["auroc"] for name, key in (
+                ("Random forest", "RF"), ("Gradient boosting", "HGB"), ("Logistic regression", "A1"),
+                ("Altman Z-score", "A0"), ("3 AI analysts, averaged", "independent_ensemble"),
+                ("1 AI analyst", "single"), ("AI debate", "debate"))},
+        },
         "cases": cases,
     }
     path.parent.mkdir(parents=True, exist_ok=True)

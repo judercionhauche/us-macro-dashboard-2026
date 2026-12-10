@@ -291,6 +291,7 @@ class Dashboard(BaseHTTPRequestHandler):
                 host("Looking ahead", "In one sentence tell the audience that this is a "
                      "forward-looking judgment and the outcome is still unknown.", {})
             outcome["speech_seconds"] = speech_time
+            outcome["model"] = model
             outcome["cost_usd"] = client.spent - llm_start + speech_reserved() - speech_start
             transcript.append("## Speaking time")
             for role, count in outcome["turn_counts"].items():
