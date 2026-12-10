@@ -242,14 +242,21 @@ class Dashboard(BaseHTTPRequestHandler):
 
             identity = ({"company":name,"industry":sector,"as_of":cutoff.strftime("%B %d, %Y")}
                         if mode != "research" else {"company":"an anonymous S&P 500 company"})
-            host("Welcome", "Open in under 70 words. Introduce the company and, if provided, "
+            brief = os.environ.get("RISK_DEMO_BRIEF", "1") != "0"
+            if brief:
+                who = (f"{name}, as of {cutoff.strftime('%B %d, %Y').replace(' 0', ' ')}"
+                       if mode != "research" else "an anonymous S&P 500 company")
+                say("moderator", f"Today: {who}. Could it hit trouble in the next year? That means a loss, "
+                    "cash from the business falling by half, or a dividend cut. Four AI analysts "
+                    "will argue, and I will make the final call.", title="Welcome")
+            else: host("Welcome", "Open in under 70 words. Introduce the company and, if provided, "
                  "its industry and the date of the information. Ask if it could face trouble "
                  "in the next year. Explain all three kinds of trouble in everyday words. "
                  "Introduce the four roles and say that the moderator will make the final call.",
                  {**identity,"risk_events":["full-year loss","cash from running the business falls by half",
                                            "company cuts its payout to shareholders"],
                   "roles":["Profitability","Cash Flow & Debt","Industry","Filing Narrative"]})
-            host("Meet the analysts", "Introduce these four analysts by name. Give one short "
+            if not brief: host("Meet the analysts", "Introduce these four analysts by name. Give one short "
                  "line each explaining what they look at. Use the exact role labels and do not invent personal names. Use under 45 words in total.", {
                      "Profitability": "whether the company makes money",
                      "Cash Flow & Debt": "cash coming in and bills coming due",
@@ -264,8 +271,16 @@ class Dashboard(BaseHTTPRequestHandler):
                     {"speaker":role,"phase":phase,**context}),
                 speak=lambda role, round, answer, calls: say(
                     role, answer["say"], round_number=round, response=answer, calls=calls),
+                brief=brief,
             )
-            if mode == "demo":
+            if mode == "demo" and brief:
+                facts = outcome_facts(RESULTS / "labels.csv", cik, cutoff)
+                say("moderator", "The real outcome for this date is not available." if not facts["verified"] else
+                    ("What really happened: over the next twelve months, the company " +
+                     " and ".join(facts["events"]) + "." if facts["events"] else
+                     "What really happened: over the next twelve months, none of these troubles happened."),
+                    title="What happened next")
+            elif mode == "demo":
                 host("What happened next", "Reveal the observed result in one everyday sentence. "
                      "An empty events list means none of the defined events happened. "
                      "If verified is false, say the outcome is unavailable.",
@@ -282,7 +297,8 @@ class Dashboard(BaseHTTPRequestHandler):
             transcript.append(f"- Moderator and host: {speech_time.get('moderator',0):.1f} seconds.")
             transcript.append(f"Estimated API spend for this session: ${outcome['cost_usd']:.4f}.")
             if mode != "research":
-                path = RESULTS / ("demo_today.md" if mode == "today" else "demo_historical.md")
+                path = RESULTS / (("demo_brief_" if brief else "demo_") +
+                                  ("today.md" if mode == "today" else "historical.md"))
                 path.write_text("\n\n".join(transcript) + "\n")
             observed = ([row for row in timeline if cutoff.isoformat() < row["cutoff"] <=
                          (pd.Timestamp(cutoff) + pd.DateOffset(years=1)).date().isoformat()]

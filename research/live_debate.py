@@ -22,7 +22,7 @@ ROLE_OPENING_TOOLS = {
 }
 
 
-def grounded_turn(call, tools, arm, role, round_number, instruction, context):
+def grounded_turn(call, tools, arm, role, round_number, instruction, context, brief=False):
     required = ROLE_OPENING_TOOLS.get(role, ()) if round_number == 1 else ()
     peer_metrics = [metric for metric in FEATURES if metric in tools.peers]
     data = {"tools":DESCRIPTION, "available_peer_metrics": peer_metrics,
@@ -41,29 +41,35 @@ def grounded_turn(call, tools, arm, role, round_number, instruction, context):
         raise ValueError(f"{role} did not request the required analysis")
     start = len(tools.log)
     evidence = [tools.ask(**item) for item in requests[:3]]
-    prompt = (TASK + " " + SPEAKING.replace("25–45 words in 2–3 short sentences", "60–70 words in 4–5 short sentences") + " "
+    length = "20–30 words in 2 short sentences" if brief else "60–70 words in 4–5 short sentences"
+    prompt = (TASK + " " + SPEAKING.replace("25–45 words in 2–3 short sentences", length) + " "
               "Every factual number must be copied from your analysis results, with the same units. "
               "The only separate number is your judgment, risk_percent. Do not calculate numbers. "
+              + ("Start with one concrete fact from your analysis results and what it means, "
+                 "then give your chance of trouble. " if brief and role in LENSES else "")
               + instruction)
     data = {**context, "analysis_results":evidence}
     answer = call(arm, role, round_number, prompt, data)
     count = len(answer["say"].split())
-    if count > 90 or (role in LENSES and count < 50):
-        correction = " Too long, cut to 80 words." if count > 90 else (
-            " Too short. Explain the one point clearly in 50 to 80 words."
-        )
+    high, low = (40, 15) if brief else (90, 50)
+    if count > high or (role in LENSES and count < low):
+        correction = (f" Too long, cut to {high - 10} words." if count > high else
+                      f" Too short. Explain the one point clearly in {low} to {high - 10} words.")
         answer = call(arm, role, round_number, prompt + correction, data)
     return answer, tools.log[start:]
 
 
-def live_panel(call, tools, announce, speak):
+def live_panel(call, tools, announce, speak, brief=False):
+    """brief=True is the ~2-minute stage version: opening, then a rebuttal-and-final-vote round."""
     roles = list(LENSES)
     turn_count = dict.fromkeys(roles, 0)
     words = dict.fromkeys(roles, 0)
     rounds = []
-    for index, purpose in enumerate(("opening", "rebuttal", "vote"), 1):
+    phases = ((1, "opening"), (3, "final vote, answering one colleague")) if brief else (
+        (1, "opening"), (2, "rebuttal"), (3, "vote"))
+    for step, (index, purpose) in enumerate(phases):
         answers = {}
-        order = roles[index-1:] + roles[:index-1]
+        order = roles[step:] + roles[:step]
         for role in order:
             previous = rounds[-1] if rounds else {}
             target = (max((peer for peer in previous if peer != role),
@@ -76,22 +82,25 @@ def live_panel(call, tools, announce, speak):
                 context = {"colleague":target,"their_claims":previous[target]["claims"],
                            "their_risk_percent":previous[target]["risk_percent"],
                            "your_previous_risk_percent":previous[role]["risk_percent"]}
-                announce(role, purpose, context)
+                if not brief:
+                    announce(role, purpose, context)
                 instruction += (f" Address {target} and answer one specific point. "
                                 "Say why your vote stays the same or changes.")
-            answer, calls = grounded_turn(call, tools, "live", role, index, instruction, context)
+            answer, calls = grounded_turn(call, tools, "live", role, index, instruction, context, brief)
             answers[role] = answer
             turn_count[role] += 1
             words[role] += len(answer["say"].split())
             speak(role, index, answer, calls)
         rounds.append(answers)
-    first, rebuttal, final = rounds
+    first, rebuttal, final = (rounds[0], None, rounds[1]) if brief else rounds
     verdict, calls = grounded_turn(
         call, tools, "live", "moderator", 4,
-        "Deliver the deciding verdict in plain words. Summarize where the panel differed, "
-        "which argument changed your mind and why, your risk vote and what to watch next.",
+        ("Deliver the deciding verdict in plain words: where the panel differed, your risk vote "
+         "and one thing to watch next." if brief else
+         "Deliver the deciding verdict in plain words. Summarize where the panel differed, "
+         "which argument changed your mind and why, your risk vote and what to watch next."),
         {"votes":{role:{"risk_percent":a["risk_percent"], "claims":a["claims"]}
-                  for role, a in final.items()}})
+                  for role, a in final.items()}}, brief)
     speak("moderator", 4, verdict, calls)
     verdict["label"] = risk_label(verdict["p"])
     return {"arms":{"E":{"p":sum(a["p"] for a in first.values()) / 4}, "D":verdict},
