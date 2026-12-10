@@ -1,4 +1,6 @@
 """Balanced live panel with a separate function call for tool selection."""
+import re
+
 from research.agents import LENSES, SPEAKING, TASK, check_claim, risk_label
 from research.live_tools import DESCRIPTION, FEATURES, MONEY
 
@@ -106,9 +108,19 @@ def live_panel(call, tools, announce, speak, brief=False):
             speak(role, index, answer, calls)
         rounds.append(answers)
     first, rebuttal, final = (rounds[0], None, rounds[1]) if brief else rounds
-    anchor = ("Begin say with 'Our tested model gives' and the model_score chance of trouble. "
-              "Then say whether the panel's evidence supports it or argues against it, and give your vote. "
-              if getattr(tools, "model", None) else "")
+    model = getattr(tools, "model", None)
+    if model:
+        percent = round(model["score"] * 100)
+        opening = f"Our tested model gives a {percent}% chance of trouble."
+        panel = round(100 * sum(a["p"] for a in final.values()) / len(final))
+        gap = ("much higher than" if panel - percent >= 15 else "much lower than" if percent - panel >= 15
+               else "close to")
+        anchor = (f"The tested model's chance of trouble is exactly {percent}%. The panel's average final "
+                  f"vote is {panel}%, which is {gap} the model. Begin say with exactly: '{opening}' "
+                  f"Then say plainly that the panel's average of {panel}% is {gap} the model, and give "
+                  f"one reason from the panel's claims. Set risk_percent to {percent}. ")
+    else:
+        anchor = ""
     verdict, calls = grounded_turn(
         call, tools, "live", "moderator", 4,
         anchor + ("Deliver the deciding verdict in plain words: where the panel differed, your risk vote "
@@ -117,6 +129,17 @@ def live_panel(call, tools, announce, speak, brief=False):
          "which argument changed your mind and why, your risk vote and what to watch next."),
         {"votes":{role:{"risk_percent":a["risk_percent"], "claims":a["claims"]}
                   for role, a in final.items()}}, brief)
+    if model:
+        # The tested model makes the prediction; the moderator explains it.
+        verdict["p"] = model["score"]
+        if "risk_percent" in verdict:
+            verdict["risk_percent"] = percent
+        say = verdict["say"].strip()
+        if not say.startswith(opening):
+            sentences = re.split(r"(?<=[.!?])\s+", say)
+            if sentences and "model" in sentences[0].casefold():
+                sentences = sentences[1:]
+            verdict["say"] = " ".join([opening, *sentences])
     speak("moderator", 4, verdict, calls)
     verdict["label"] = risk_label(verdict["p"])
     return {"arms":{"E":{"p":sum(a["p"] for a in first.values()) / 4}, "D":verdict},

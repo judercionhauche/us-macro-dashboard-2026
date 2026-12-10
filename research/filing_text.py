@@ -22,15 +22,35 @@ MONEY = re.compile(r"(?P<prefix>\$\s*|USD\s*)(?P<value>\d[\d,]*(?:\.\d+)?)", re.
 
 def sections(html, form):
     soup = BeautifulSoup(html, "html.parser")
-    for unwanted in soup.find_all(["script", "style", "table", "ix:header"]):
+    for unwanted in soup.find_all(["script", "style", "ix:header"]):
         unwanted.decompose()
+    for table in soup.find_all("table"):
+        # Some filers (e.g. Amazon) set "Item 2." and its title in two table cells.
+        text = " ".join(table.stripped_strings)
+        if len(text) < 250 and HEADINGS.fullmatch(text):
+            heading = soup.new_tag("p")
+            heading.string = text
+            table.replace_with(heading)
+        else:
+            table.decompose()
     mda = "7" if form == "10-K" else "2"
     collected = {"mda": [], "risk": []}
     active = None
+    pending = None
     for block in soup.find_all(["div", "p", "h1", "h2", "h3", "h4", "li"]):
         if block.find(["p", "div", "li", "h1", "h2", "h3", "h4"]):
             continue
         text = " ".join(block.stripped_strings)
+        if not text:
+            continue
+        if pending and len(text) < 200:
+            # "Item 2." on one line and its title on the next.
+            text, pending = pending + " " + text, None
+        elif re.fullmatch(r"item\s+\d+[a-z]?\s*[.:]?", text, re.I):
+            pending = text
+            continue
+        else:
+            pending = None
         match = HEADINGS.fullmatch(text) if len(text) < 250 else None
         if match:
             item, title = match.groups()
