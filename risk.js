@@ -247,7 +247,7 @@ function display(event, selectedCase) {
   } else if (event.type === "result") {
     const {E, D} = event.result.arms;
     conclusion.replaceChildren();
-    text(conclusion, "strong", "Moderator’s deciding vote · " + D.label + " risk · " + pct(D.p));
+    text(conclusion, "strong", "Moderator’s deciding vote · " + riskLabel(D.p) + " risk · " + pct(D.p));
     text(conclusion, "p", "Independent specialist average: " + pct(E.p) + ".");
     text(conclusion, "p", D.say);
     const comparisonLink = text(conclusion, "button", "See charts and comparison", "btn");
@@ -443,18 +443,21 @@ function showBenchmark(run, vote, model) {
   evidenceLink.href = "https://github.com/judercionhauche/us-macro-dashboard-2026/tree/sp500-risk/results/human_benchmark";
 }
 
+// Display label: 20% or less reads as low (the spoken verdicts call 20% low).
+const riskLabel = p => p >= .5 ? "High" : p > .2 ? "Medium" : "Low";
+
 function showDebrief(result) {
   const {E, D} = result.arms;
   const movement = (D.p - E.p) * 100;
   const checks = Object.values(result.referee).flat();
   const supported = checks.filter(check => check === "supported").length;
   const ballots = {High:0, Medium:0, Low:0};
-  for (const {p} of Object.values(result.round_two)) ballots[p >= .5 ? "High" : p >= .2 ? "Medium" : "Low"]++;
+  for (const {p} of Object.values(result.round_two)) ballots[riskLabel(p)]++;
   const comparison = Math.abs(movement) < 0.05 ? "matched the opening specialist average"
     : "was " + Math.abs(movement).toFixed(1) + " percentage points " +
       (movement > 0 ? "above" : "below") + " the opening specialist average";
   el("riskDebriefSummary").textContent =
-    "The moderator’s " + pct(D.p) + " " + D.label.toLowerCase() + "-risk vote " +
+    "The moderator’s " + pct(D.p) + " " + riskLabel(D.p).toLowerCase() + "-risk vote " +
     comparison + ". The evidence check supported " + supported + " of " + checks.length +
     " opening claims. Analyst votes: " + ballots.High + " high, " + ballots.Medium +
     " medium, " + ballots.Low + " low.";
