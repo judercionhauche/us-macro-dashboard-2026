@@ -36,6 +36,28 @@ DESCRIPTION = {
     "filing_tone": "FinBERT sentence tone and comparison with a year before",
     "forecast": "revenue or operating_cash_flow: Lag-Llama forecasts for four quarters",
 }
+# Offered only when a tested score exists for this company and date (see model_score).
+MODEL_TOOL = {"model_score": "the study's tested random forest: chance of trouble in the next year, "
+                             "rank among companies at the same date, and its High line"}
+RESULTS = Path(__file__).resolve().parent.parent / "results"
+
+
+def model_score(cik, cutoff, results=RESULTS):
+    """Out-of-sample random forest score from the study (trained 2018-2021, tuned 2022).
+
+    Only 2023-2024 test dates have one; earlier dates were in training, so none is offered.
+    """
+    import pandas as pd
+    scores = pd.read_csv(results / "expanded_original_splits_predictions.csv")
+    same_date = scores[scores["cutoff"] == cutoff.isoformat()]
+    row = same_date[same_date["cik"] == cik]
+    if row.empty:
+        return None
+    score = float(row.iloc[0]["RF_score"])
+    threshold = json.loads((results / "expanded_baselines.json").read_text())[
+        "original_splits"]["config"]["RF"]["threshold"]
+    return {"score": score, "threshold": threshold, "high": score >= threshold,
+            "rank": 1 + int((same_date["RF_score"] > score).sum()), "companies": len(same_date)}
 
 
 @lru_cache(maxsize=1)
@@ -109,7 +131,7 @@ def lag_llama(values):
 
 
 class AnalysisTools:
-    def __init__(self, quarters, cutoff: date, peers, filings, scale=1.0):
+    def __init__(self, quarters, cutoff: date, peers, filings, scale=1.0, model=None):
         self.cutoff = cutoff
         self.rows = [quarters[end] for end in sorted(quarters) if end <= cutoff]
         for row in self.rows:
@@ -117,6 +139,8 @@ class AnalysisTools:
                 if measure:
                     validate_cutoff(cutoff, measure.sources)
         self.peers, self.filings, self.scale = peers, filings, scale
+        self.model = model
+        self.tool_menu = {**DESCRIPTION, **MODEL_TOOL} if model else DESCRIPTION
         self.evidence, self.log = {}, []
 
     def number(self, metric, back=0):
@@ -182,6 +206,13 @@ class AnalysisTools:
                     for label in current
                 }
                 return {"latest":current,"year_earlier":previous,"change_percentage_points":change}, "Share of sentences by tone, based on a model that reads financial language."
+        elif name == "model_score" and self.model:
+            m = self.model
+            return (f"{m['score']:.0%} chance of trouble in the next year; rank {m['rank']} of "
+                    f"{m['companies']} companies at this date (1 is riskiest); High line {m['threshold']:.0%}, "
+                    f"so this is {'above' if m['high'] else 'below'} it",
+                    "Random forest from our study, trained on 2018-2021 outcomes and never shown this year. "
+                    "It ranked risk best in our test.")
         elif name == "forecast" and metric in {"operating_cash_flow", "revenue"}:
             values = [self.number(metric, lag) for lag in reversed(range(len(self.rows)))]
             values = values[next((i for i in range(len(values)) if all(map(math.isfinite, values[i:]))), len(values)):]

@@ -17,7 +17,7 @@ import pandas as pd
 
 from research.agents import check_claim
 from research.live_debate import live_panel
-from research.live_tools import AnalysisTools
+from research.live_tools import AnalysisTools, model_score
 from research.features import ratios
 from research.filings import filing_history
 from research.packets import dollar_scale
@@ -188,8 +188,10 @@ class Dashboard(BaseHTTPRequestHandler):
                 except (OSError, ValueError):
                     if reference == cutoff:
                         break
+            model = (model_score(cik, cutoff)
+                     if os.environ.get("RISK_DEMO_MODEL_SCORE", "0") == "1" else None)
             tools = AnalysisTools(quarters, cutoff, peers.to_dict("list"), filings,
-                                  dollar_scale(cik) if mode == "research" else 1)
+                                  dollar_scale(cik) if mode == "research" else 1, model=model)
             timeline = gauge_history(facts, today)
             client = Client(RESULTS / "demo_llm_calls.jsonl", cap=1.0, prefer_file=True)
             self.send_response(200)

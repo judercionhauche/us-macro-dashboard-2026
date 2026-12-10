@@ -8,6 +8,19 @@ from research.sec_facts import Fact, Measure
 
 
 class LiveToolTests(unittest.TestCase):
+    def test_model_score_only_for_tested_dates(self):
+        from research.live_tools import DESCRIPTION, model_score
+        from research.live_debate import SELECT, select_schema
+        self.assertEqual(SELECT, select_schema(DESCRIPTION))
+        self.assertIsNone(model_score(4904, date(2021,6,30)))
+        scored = model_score(4904, date(2024,12,31))
+        self.assertAlmostEqual(scored["score"], 0.2045, places=3)
+        self.assertFalse(scored["high"])
+        tools = AnalysisTools({}, date(2024,12,31), {}, [], model=scored)
+        self.assertIn("model_score", tools.tool_menu)
+        self.assertIn("20% chance", tools.ask("model_score")["value"])
+        self.assertNotIn("model_score", AnalysisTools({}, date(2024,12,31), {}, []).tool_menu)
+
     def test_future_filing_not_retrieved(self):
         cutoff = date(2024,12,31)
         chunks = eligible_chunks([(date(2025,1,1), ("Future text",)),

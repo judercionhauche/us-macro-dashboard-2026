@@ -6,12 +6,17 @@ from research.live_tools import DESCRIPTION, FEATURES, MONEY
 ARGUMENTS = {"name":{"type":"string","enum":list(DESCRIPTION)},
              "metric":{"type":"string","enum":["", *sorted(MONEY), *FEATURES]},
              "quarters_back":{"type":"integer"}, "question":{"type":"string"}}
-SELECT = {"name":"request_analysis", "description":"Request one to three pieces of evidence",
-          "parameters":{"type":"object","additionalProperties":False,
-                        "properties":{"requests":{"type":"array","items":{
-                            "type":"object","additionalProperties":False,
-                            "properties":ARGUMENTS,"required":list(ARGUMENTS)}}},
-                        "required":["requests"]}}
+def select_schema(menu):
+    arguments = {**ARGUMENTS, "name":{"type":"string","enum":list(menu)}}
+    return {"name":"request_analysis", "description":"Request one to three pieces of evidence",
+            "parameters":{"type":"object","additionalProperties":False,
+                          "properties":{"requests":{"type":"array","items":{
+                              "type":"object","additionalProperties":False,
+                              "properties":arguments,"required":list(arguments)}}},
+                          "required":["requests"]}}
+
+
+SELECT = select_schema(DESCRIPTION)
 
 
 ROLE_OPENING_TOOLS = {
@@ -24,18 +29,22 @@ ROLE_OPENING_TOOLS = {
 
 def grounded_turn(call, tools, arm, role, round_number, instruction, context, brief=False):
     required = ROLE_OPENING_TOOLS.get(role, ()) if round_number == 1 else ()
+    menu = getattr(tools, "tool_menu", DESCRIPTION)
+    if role == "moderator" and "model_score" in menu:
+        required = ("model_score",)
     peer_metrics = [metric for metric in FEATURES if metric in tools.peers]
-    data = {"tools":DESCRIPTION, "available_peer_metrics": peer_metrics,
+    data = {"tools":menu, "available_peer_metrics": peer_metrics,
             "required_tools":list(required), **context}
     selection = ("Choose one to three analysis requests suited to your task. Call request_analysis. "
                  "Include every required tool exactly once. Forecast accepts operating_cash_flow or revenue. "
                  "For compare_to_peers choose only from available_peer_metrics. "
                  "Use empty arguments for unused fields. " + instruction)
-    plan = call(arm, role, round_number, selection, data, tool=SELECT)
+    schema = SELECT if menu is DESCRIPTION else select_schema(menu)
+    plan = call(arm, role, round_number, selection, data, tool=schema)
     requests = plan["requests"][:3]
     if not set(required) <= {item["name"] for item in requests}:
         plan = call(arm, role, round_number,
-                    selection + " The previous selection omitted required tools.", data, tool=SELECT)
+                    selection + " The previous selection omitted required tools.", data, tool=schema)
         requests = plan["requests"][:3]
     if not requests or not set(required) <= {item["name"] for item in requests}:
         raise ValueError(f"{role} did not request the required analysis")
@@ -93,9 +102,12 @@ def live_panel(call, tools, announce, speak, brief=False):
             speak(role, index, answer, calls)
         rounds.append(answers)
     first, rebuttal, final = (rounds[0], None, rounds[1]) if brief else rounds
+    anchor = ("Begin say with 'Our tested model gives' and the model_score chance of trouble. "
+              "Then say whether the panel's evidence supports it or argues against it, and give your vote. "
+              if getattr(tools, "model", None) else "")
     verdict, calls = grounded_turn(
         call, tools, "live", "moderator", 4,
-        ("Deliver the deciding verdict in plain words: where the panel differed, your risk vote "
+        anchor + ("Deliver the deciding verdict in plain words: where the panel differed, your risk vote "
          "and one thing to watch next." if brief else
          "Deliver the deciding verdict in plain words. Summarize where the panel differed, "
          "which argument changed your mind and why, your risk vote and what to watch next."),
